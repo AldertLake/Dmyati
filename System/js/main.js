@@ -1,9 +1,9 @@
 import { state } from './state.js';
-import { $, showToast } from './utils.js';
+import { $, esc, debounce, showToast } from './utils.js';
 import { initTheme, toggleTheme, setMobileTab, showView } from './ui.js';
 import { initMermaid } from './renderer.js';
 import { loadExerciseList, filterExercises } from './home.js';
-import { openExercise } from './exercise.js';
+import { openExercise, cancelPendingProgressSave } from './exercise.js';
 import { openLesson } from './lesson.js';
 import { createModule, updateModule, deleteModule, fetchModuleInfo, updateModuleInfo, fetchSettings, updateSettings, fetchObjectives, updateObjectives, fetchProgress } from './api.js';
 import { musicPlayer } from './music.js';
@@ -15,8 +15,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     state.progress = await fetchProgress();
     loadExerciseList();
     bindGlobalEvents();
-    checkUpdate();
-    
+    initSettings();
+
+    if (!sessionStorage.getItem('dmyati-update-checked')) {
+        sessionStorage.setItem('dmyati-update-checked', '1');
+        checkUpdate();
+    }
+
     // Setup Hot-Reload (SSE)
     const eventSource = new EventSource('/api/sse');
     eventSource.onmessage = (event) => {
@@ -27,33 +32,41 @@ document.addEventListener('DOMContentLoaded', async () => {
                 if (state.currentView === 'home') {
                     loadExerciseList();
                 } else if (state.currentView === 'exercise' && state.currentViewData) {
-                    openExercise(state.currentViewData.data);
+                    openExercise(state.currentViewData.data, { preserveIndex: true });
                 } else if (state.currentView === 'lesson' && state.currentViewData) {
                     openLesson(state.currentViewData.data);
                 }
             }
         } catch (e) {
-            console.error("SSE parse error", e);
+            console.error('SSE parse error', e);
         }
     };
 });
 
+document.addEventListener('refreshHome', () => {
+    loadExerciseList();
+});
+
 function bindGlobalEvents() {
     $('btn-refresh').addEventListener('click', () => loadExerciseList(true));
-    $('search-input').addEventListener('input', (e) => filterExercises(e.target.value));
-    $('btn-back').addEventListener('click', () => { 
-        showView('home'); 
-        loadExerciseList(); 
+
+    const debouncedFilter = debounce((val) => filterExercises(val), 150);
+    $('search-input').addEventListener('input', (e) => debouncedFilter(e.target.value));
+
+    $('btn-back').addEventListener('click', () => {
+        cancelPendingProgressSave();
+        showView('home');
+        loadExerciseList();
     });
-    $('btn-back-lesson').addEventListener('click', () => { 
-        showView('home'); 
-        loadExerciseList(); 
+    $('btn-back-lesson').addEventListener('click', () => {
+        showView('home');
+        loadExerciseList();
     });
-    
-    // Theme toggle (now in settings)
+
+    // Theme toggle (in settings)
     const tBtn = $('theme-toggle');
     if (tBtn) tBtn.addEventListener('click', toggleTheme);
-    
+
     // Settings Modal
     $('btn-settings')?.addEventListener('click', () => {
         $('modal-settings').classList.remove('hidden');
@@ -76,6 +89,7 @@ function bindGlobalEvents() {
             $('modal-add-module').classList.remove('hidden');
             $('module-name').value = '';
             $('module-icon').value = '';
+            if ($('module-info')) $('module-info').value = '';
             $('module-name').focus();
         });
     }
@@ -84,10 +98,10 @@ function bindGlobalEvents() {
         const m = $('modal-add-module');
         if (m) m.classList.add('hidden');
     };
-    
+
     if ($('btn-close-modal')) $('btn-close-modal').addEventListener('click', closeModal);
     if ($('btn-cancel-modal')) $('btn-cancel-modal').addEventListener('click', closeModal);
-    
+
     const modal = $('modal-add-module');
     if (modal) {
         modal.addEventListener('click', (e) => {
@@ -96,8 +110,7 @@ function bindGlobalEvents() {
     }
 
     const filterEmoji = (e) => {
-        // Strip out basic alphanumeric and common punctuation characters to force emojis
-        e.target.value = e.target.value.replace(/[a-zA-Z0-9\s.,;!?'"()\[\]{}-]/g, '');
+        e.target.value = e.target.value.replace(/[a-zA-Z0-9\s.,;!?'"()\[\]{}\-]/g, '');
     };
     if ($('module-icon')) $('module-icon').addEventListener('input', filterEmoji);
     if ($('rename-icon')) $('rename-icon').addEventListener('input', filterEmoji);
@@ -109,7 +122,7 @@ function bindGlobalEvents() {
             const icon = $('module-icon').value.trim();
             const info = $('module-info') ? $('module-info').value.trim() : '';
             if (!name) return showToast('Le nom est requis', 'error');
-            
+
             btnSubmit.disabled = true;
             try {
                 await createModule(name, icon, info);
@@ -123,6 +136,9 @@ function bindGlobalEvents() {
             btnSubmit.disabled = false;
         });
     }
+
+    // Bind manual check update button before initial checkUpdate resolves
+    $('btn-update')?.addEventListener('click', () => checkUpdate(true));
 }
 
 async function checkUpdate(manual = false) {
@@ -130,26 +146,25 @@ async function checkUpdate(manual = false) {
         const btn = $('btn-update');
         const btnText = $('btn-update-text');
         const badge = $('settings-update-warning');
-        
-        if (manual && btnText) {
+
+        if (manual && btn && btnText) {
             btn.disabled = true;
-            btnText.textContent = "Vérification...";
+            btnText.textContent = 'Vérification...';
         }
-        
+
         const res = await fetch('/api/update/check');
         const data = await res.json();
-        
+
         if (!data.isRepo) {
             if (btn) btn.classList.add('hidden');
             if (badge) badge.classList.add('hidden');
             return;
         }
-        
+
         if (btn) {
             btn.classList.remove('hidden');
             btn.disabled = false;
-            
-            // Remove previous event listeners by cloning
+
             const newBtn = btn.cloneNode(true);
             btn.parentNode.replaceChild(newBtn, btn);
             const nBtn = $('btn-update');
@@ -157,56 +172,55 @@ async function checkUpdate(manual = false) {
 
             if (data.updateAvailable) {
                 if (badge) badge.classList.remove('hidden');
-                nBtnText.textContent = "Mettre à jour maintenant";
+                nBtnText.textContent = 'Mettre à jour maintenant';
                 nBtn.classList.remove('btn-outline', 'btn-primary');
                 nBtn.classList.add('btn-warning');
-                
+
                 let isConfirming = false;
-                
+
                 nBtn.addEventListener('click', async () => {
                     if (!isConfirming) {
                         isConfirming = true;
-                        nBtnText.textContent = "Confirmer ?";
+                        nBtnText.textContent = 'Confirmer ?';
                         nBtn.classList.remove('btn-warning');
                         nBtn.classList.add('btn-error');
                         return;
                     }
-                    
-                    // Perform update
+
                     nBtn.disabled = true;
-                    nBtnText.textContent = "Téléchargement...";
+                    nBtnText.textContent = 'Téléchargement...';
                     try {
                         const upRes = await fetch('/api/update/apply', { method: 'POST' });
                         const upData = await upRes.json();
                         if (upData.success) {
-                            nBtnText.textContent = "Redémarrage...";
+                            nBtnText.textContent = 'Redémarrage...';
                             pollServerForRestart();
                         } else {
-                            showToast("Erreur: " + upData.error, 'error');
+                            showToast('Erreur: ' + upData.error, 'error');
                             nBtn.disabled = false;
                             isConfirming = false;
-                            nBtnText.textContent = "Mise à jour dispo";
+                            nBtnText.textContent = 'Mise à jour dispo';
                             nBtn.classList.remove('btn-error');
                             nBtn.classList.add('btn-warning');
                         }
-                    } catch(e) {
-                        showToast("Erreur réseau", 'error');
+                    } catch (e) {
+                        showToast('Erreur réseau', 'error');
                         nBtn.disabled = false;
                     }
                 });
             } else {
                 if (badge) badge.classList.add('hidden');
-                nBtnText.textContent = manual ? "À jour !" : "Vérifier maj";
+                nBtnText.textContent = manual ? 'À jour !' : 'Vérifier maj';
                 nBtn.classList.remove('btn-warning', 'btn-error');
                 nBtn.classList.add('btn-outline');
-                
+
                 nBtn.addEventListener('click', () => {
                     checkUpdate(true);
                 });
             }
         }
     } catch (e) {
-        console.log("No update server available or error", e);
+        console.log('No update server available or error', e);
     }
 }
 
@@ -216,17 +230,17 @@ function pollServerForRestart() {
         attempts++;
         if (attempts > 30) {
             clearInterval(interval);
-            showToast("Le serveur met du temps à redémarrer. Veuillez actualiser manuellement.", "warning");
+            showToast('Le serveur met du temps à redémarrer. Veuillez actualiser manuellement.', 'warning');
             return;
         }
         try {
-            const res = await fetch('/api/modules');
+            const res = await fetch('/api/health');
             if (res.ok) {
                 clearInterval(interval);
                 window.location.reload();
             }
-        } catch(e) {
-            // expected to fail while server is down
+        } catch (e) {
+            // expected while server is restarting
         }
     }, 1000);
 }
@@ -245,12 +259,12 @@ document.addEventListener('moduleContextMenu', (e) => {
     activeContextFolder = folder;
     activeContextName = name;
     activeContextIcon = icon;
-    
+
     const menu = $('module-context-menu');
     const contentMenu = $('content-context-menu');
     if (contentMenu) contentMenu.classList.add('hidden');
     if (!menu) return;
-    
+
     menu.style.left = `${x}px`;
     menu.style.top = `${y}px`;
     menu.classList.remove('hidden');
@@ -261,18 +275,17 @@ document.addEventListener('contentContextMenu', (e) => {
     activeContentModule = moduleFolder;
     activeContentFile = file;
     activeContentType = type;
-    
+
     const menu = $('content-context-menu');
     const modMenu = $('module-context-menu');
     if (modMenu) modMenu.classList.add('hidden');
     if (!menu) return;
-    
+
     menu.style.left = `${x}px`;
     menu.style.top = `${y}px`;
     menu.classList.remove('hidden');
 });
 
-// Hide context menu on click outside
 document.addEventListener('click', (e) => {
     const menu = $('module-context-menu');
     const contentMenu = $('content-context-menu');
@@ -290,19 +303,22 @@ if (btnDeleteContent) {
     btnDeleteContent.addEventListener('click', async () => {
         $('content-context-menu').classList.add('hidden');
         if (!activeContentModule || !activeContentFile || !activeContentType) return;
-        
-        if (confirm("Voulez-vous vraiment supprimer ce contenu ?")) {
+
+        if (confirm('Voulez-vous vraiment supprimer ce contenu ?')) {
             try {
-                const res = await fetch(`/api/modules/${activeContentModule}/content/${activeContentType}/${activeContentFile}`, { method: 'DELETE' });
+                const res = await fetch(`/api/modules/${encodeURIComponent(activeContentModule)}/content/${encodeURIComponent(activeContentType)}/${encodeURIComponent(activeContentFile)}`, { method: 'DELETE' });
                 const data = await res.json();
                 if (data.success) {
-                    showToast("Contenu supprimé", "success");
+                    if (activeContentType === 'exercices' && state.progress) {
+                        delete state.progress[`${activeContentModule}/${activeContentFile}`];
+                    }
+                    showToast('Contenu supprimé', 'success');
                     loadExerciseList(true);
                 } else {
-                    showToast("Erreur lors de la suppression", "error");
+                    showToast('Erreur lors de la suppression', 'error');
                 }
             } catch (err) {
-                showToast("Erreur de suppression", "error");
+                showToast('Erreur de suppression', 'error');
             }
         }
     });
@@ -329,7 +345,7 @@ $('btn-submit-rename-modal')?.addEventListener('click', async () => {
     const name = $('rename-name').value.trim();
     const icon = $('rename-icon').value.trim();
     if (!name) return showToast('Le nom est requis', 'error');
-    
+
     const btn = $('btn-submit-rename-modal');
     btn.disabled = true;
     try {
@@ -343,7 +359,7 @@ $('btn-submit-rename-modal')?.addEventListener('click', async () => {
     btn.disabled = false;
 });
 
-// Delete
+// Delete Module
 const btnCtxDelete = $('ctx-delete');
 if (btnCtxDelete) {
     btnCtxDelete.addEventListener('click', async () => {
@@ -351,6 +367,13 @@ if (btnCtxDelete) {
         if (confirm(`Êtes-vous sûr de vouloir supprimer définitivement le module "${activeContextName}" ? Toutes les données et fichiers sources seront perdus.`)) {
             try {
                 await deleteModule(activeContextFolder);
+                if (state.progress) {
+                    const prefix = `${activeContextFolder}/`;
+                    for (const k of Object.keys(state.progress)) {
+                        if (k.startsWith(prefix)) delete state.progress[k];
+                    }
+                }
+                state.openModules.delete(activeContextFolder);
                 showToast('Module supprimé', 'success');
                 loadExerciseList(true);
             } catch (err) {
@@ -368,7 +391,7 @@ if (btnCtxInfo) {
         $('info-folder').value = activeContextFolder;
         $('edit-info-text').value = 'Chargement...';
         $('modal-edit-info').classList.remove('hidden');
-        
+
         try {
             const data = await fetchModuleInfo(activeContextFolder);
             $('edit-info-text').value = data.info || '';
@@ -387,7 +410,7 @@ $('btn-submit-info-modal')?.addEventListener('click', async () => {
     const folder = $('info-folder').value;
     const info = $('edit-info-text').value;
     const btn = $('btn-submit-info-modal');
-    
+
     btn.disabled = true;
     try {
         await updateModuleInfo(folder, info);
@@ -399,7 +422,7 @@ $('btn-submit-info-modal')?.addEventListener('click', async () => {
     btn.disabled = false;
 });
 
-// --- TRANSLATION SETTINGS & LOGIC ---
+// --- TRANSLATION & SETTINGS ---
 const translateEnable = $('setting-translate-enable');
 const translateLang = $('setting-translate-lang');
 const translateBtn = $('translate-trigger-btn');
@@ -408,11 +431,10 @@ const translateContent = $('translate-content');
 
 let examTimer = null;
 
-// Load settings
 async function initSettings() {
     try {
         const settings = await fetchSettings();
-        
+
         if (translateEnable) {
             translateEnable.checked = settings.translate_enable !== false;
             translateEnable.addEventListener('change', async (e) => {
@@ -430,7 +452,7 @@ async function initSettings() {
 
         const examEnable = $('setting-exam-enable');
         const examDate = $('setting-exam-date');
-        
+
         if (examEnable) {
             examEnable.checked = settings.exam_enable === true;
             examEnable.addEventListener('change', async (e) => {
@@ -447,90 +469,103 @@ async function initSettings() {
                 updateExamReminder(settings.exam_enable, settings.exam_date);
             });
         }
-        
-        updateExamReminder(settings.exam_enable, settings.exam_date);
 
+        updateExamReminder(settings.exam_enable, settings.exam_date);
     } catch (e) {
-        console.error("Failed to load settings from server, falling back to defaults", e);
+        console.error('Failed to load settings from server, falling back to defaults', e);
     }
+}
+
+function parseLocalDate(dateStr) {
+    if (typeof dateStr !== 'string') return null;
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim());
+    if (!m) return null;
+    return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 0, 0, 0, 0);
+}
+
+function computeCalendarDiff(now, target) {
+    let cursor = new Date(now.getTime());
+    let months = 0;
+    while (true) {
+        const nextMonth = new Date(cursor.getFullYear(), cursor.getMonth() + 1, cursor.getDate(), cursor.getHours(), cursor.getMinutes(), cursor.getSeconds(), cursor.getMilliseconds());
+        if (nextMonth.getTime() <= target.getTime()) {
+            months++;
+            cursor = nextMonth;
+        } else {
+            break;
+        }
+    }
+    const remMs = Math.max(0, target.getTime() - cursor.getTime());
+    const totalSecs = Math.floor(remMs / 1000);
+    const days = Math.floor(totalSecs / 86400);
+    const hours = Math.floor((totalSecs % 86400) / 3600);
+    const minutes = Math.floor((totalSecs % 3600) / 60);
+    const seconds = totalSecs % 60;
+    return { months, days, hours, minutes, seconds };
 }
 
 function updateExamReminder(enabled, dateStr) {
     const container = $('exam-reminder-container');
     if (!container) return;
-    
-    if (examTimer) clearInterval(examTimer);
-    
+
+    if (examTimer) {
+        clearInterval(examTimer);
+        examTimer = null;
+    }
+
     if (!enabled || !dateStr) {
         container.classList.add('hidden');
         return;
     }
-    
-    const targetDate = new Date(dateStr);
-    if (isNaN(targetDate.getTime()) || targetDate.getTime() < Date.now()) {
+
+    const targetDate = parseLocalDate(dateStr);
+    if (!targetDate || isNaN(targetDate.getTime()) || targetDate.getTime() <= Date.now()) {
         container.classList.add('hidden');
         return;
     }
-    
+
     container.classList.remove('hidden');
-    
-    const render = () => {
+
+    const render = (force = false) => {
+        if (!force && (state.currentView !== 'home' || document.hidden)) return;
         const now = new Date();
-        const diff = targetDate.getTime() - now.getTime();
-        
-        if (diff <= 0) {
+        if (targetDate.getTime() <= now.getTime()) {
             container.classList.add('hidden');
             clearInterval(examTimer);
+            examTimer = null;
             return;
         }
-        
-        // Calculate months, days, hours, minutes, seconds
-        // Approximate months by 30.44 days
-        const msPerSec = 1000;
-        const msPerMin = msPerSec * 60;
-        const msPerHour = msPerMin * 60;
-        const msPerDay = msPerHour * 24;
-        const msPerMonth = msPerDay * 30.44;
-        
-        const months = Math.floor(diff / msPerMonth);
-        const days = Math.floor((diff % msPerMonth) / msPerDay);
-        const hours = Math.floor((diff % msPerDay) / msPerHour);
-        const minutes = Math.floor((diff % msPerHour) / msPerMin);
-        const seconds = Math.floor((diff % msPerMin) / msPerSec);
-        
+
+        const { months, days, hours, minutes, seconds } = computeCalendarDiff(now, targetDate);
+
         let html = '';
         const addUnit = (val, label, isLast = false) => {
-            const formatted = val < 10 ? '0' + val : val;
+            const formatted = val < 10 ? '0' + val : String(val);
             html += `<div class="exam-unit"><span class="exam-val">${formatted}</span><span class="exam-label">${label}</span></div>`;
             if (!isLast) html += `<div class="exam-sep">:</div>`;
         };
-        
+
         if (months > 0) addUnit(months, 'Mois');
         if (months > 0 || days > 0) addUnit(days, 'Jours');
         if (months > 0 || days > 0 || hours > 0) addUnit(hours, 'Heures');
         addUnit(minutes, 'Min');
         addUnit(seconds, 'Sec', true);
-        
+
         container.innerHTML = html;
     };
-    
-    render();
-    examTimer = setInterval(render, 1000); // update every second
+
+    render(true);
+    examTimer = setInterval(() => render(false), 1000);
 }
 
-initSettings();
-
-// Text selection logic
+// Text selection translation logic
 let currentSelection = '';
 
 document.addEventListener('mouseup', (e) => {
     if (!translateEnable || !translateEnable.checked) return;
-    
-    // Check if we are clicking inside the tooltip or translate button
     if (translateTooltip && translateTooltip.contains(e.target)) return;
     if (translateBtn && translateBtn.contains(e.target)) return;
 
-    // Hide tooltip on new click
     if (translateTooltip && !translateTooltip.classList.contains('hidden')) {
         translateTooltip.classList.add('hidden');
     }
@@ -538,14 +573,13 @@ document.addEventListener('mouseup', (e) => {
     setTimeout(() => {
         const selection = window.getSelection();
         const text = selection.toString().trim();
-        
-        if (text.length > 0) {
+
+        if (text.length > 0 && selection.rangeCount > 0) {
             currentSelection = text;
             const range = selection.getRangeAt(0);
             const rect = range.getBoundingClientRect();
-            
+
             if (translateBtn) {
-                // Position above the selection
                 const top = Math.max(0, rect.top + window.scrollY - 40);
                 const left = rect.left + window.scrollX + (rect.width / 2) - 16;
                 translateBtn.style.top = `${top}px`;
@@ -559,62 +593,57 @@ document.addEventListener('mouseup', (e) => {
     }, 10);
 });
 
-// Hide translation UI on mouse down (if not clicking on the UI itself)
 document.addEventListener('mousedown', (e) => {
     if (translateBtn && translateBtn.contains(e.target)) return;
     if (translateTooltip && translateTooltip.contains(e.target)) return;
-    
     if (translateBtn) translateBtn.classList.add('hidden');
 });
 
-// Handle Translate click
 if (translateBtn) {
     translateBtn.addEventListener('mousedown', (e) => {
-        e.preventDefault(); // Prevent text un-selection
+        e.preventDefault();
     });
-    
+
     translateBtn.addEventListener('click', async () => {
         if (!currentSelection) return;
-        
-        translateBtn.classList.add('hidden'); // hide the small button
-        
-        // Show tooltip with loading state
+
+        translateBtn.classList.add('hidden');
+
         const targetLang = translateLang ? translateLang.value : 'fr';
         translateContent.innerHTML = '<div class="spinner" style="width: 20px; height: 20px; margin: 0 auto;"></div>';
-        
-        // Position the tooltip near the selection
+
         const selection = window.getSelection();
         if (selection.rangeCount > 0) {
             const range = selection.getRangeAt(0);
             const rect = range.getBoundingClientRect();
-            let top = rect.bottom + window.scrollY + 10;
+            const top = rect.bottom + window.scrollY + 10;
             let left = rect.left + window.scrollX;
-            
-            // Adjust to keep in viewport
+
             if (left + 300 > window.innerWidth) left = window.innerWidth - 320;
-            
+
             translateTooltip.style.top = `${top}px`;
             translateTooltip.style.left = `${Math.max(10, left)}px`;
         }
-        
+
         translateTooltip.classList.remove('hidden');
-        
+
         try {
-            const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${targetLang}&dt=t&q=${encodeURIComponent(currentSelection)}`;
+            const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(targetLang)}&dt=t&q=${encodeURIComponent(currentSelection)}`;
             const res = await fetch(url);
+            if (!res.ok) throw new Error('HTTP ' + res.status);
             const data = await res.json();
-            
+
             let translatedText = '';
             if (data && data[0]) {
-                data[0].forEach(item => {
+                data[0].forEach((item) => {
                     if (item[0]) translatedText += item[0];
                 });
             }
-            
-            translateContent.textContent = translatedText || "Erreur de traduction";
+
+            translateContent.textContent = translatedText || 'Erreur de traduction';
         } catch (err) {
             console.error(err);
-            translateContent.textContent = "Erreur de connexion";
+            translateContent.textContent = 'Erreur de connexion';
         }
     });
 }
@@ -634,50 +663,47 @@ async function initObjectives() {
         if (!Array.isArray(objectivesData)) objectivesData = [];
         renderObjectives();
     } catch (e) {
-        console.error("Failed to fetch objectives", e);
+        console.error('Failed to fetch objectives', e);
     }
 }
 
 function renderObjectives() {
     objectivesList.innerHTML = '';
-    
+
     if (objectivesData.length === 0) {
         objectivesList.innerHTML = '<p style="text-align:center; color:var(--text-secondary); font-size:14px; margin-top:10px;">Aucun objectif défini. Ajoutez-en un ci-dessus.</p>';
         return;
     }
-    
+
     objectivesData.forEach((obj, idx) => {
         const item = document.createElement('div');
         item.className = 'objective-item' + (obj.done ? ' done' : '');
-        
+
         item.innerHTML = `
             <div class="objective-checkbox">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
             </div>
-            <div class="objective-text">${obj.text}</div>
+            <div class="objective-text">${esc(obj.text)}</div>
             <button class="btn-delete-obj" title="Supprimer">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
             </button>
         `;
-        
-        // Handle checking off
-        item.querySelector('.objective-checkbox').parentElement.addEventListener('click', async (e) => {
-            // Prevent toggling if clicked on the delete button
+
+        item.addEventListener('click', async (e) => {
             if (e.target.closest('.btn-delete-obj')) return;
-            
+
             obj.done = !obj.done;
             renderObjectives();
-            try { await updateObjectives(objectivesData); } catch (e) { console.error(e); }
+            try { await updateObjectives(objectivesData); } catch (err) { console.error(err); }
         });
 
-        // Handle deleting
         item.querySelector('.btn-delete-obj').addEventListener('click', async (e) => {
             e.stopPropagation();
             objectivesData.splice(idx, 1);
             renderObjectives();
-            try { await updateObjectives(objectivesData); } catch (e) { console.error(e); }
+            try { await updateObjectives(objectivesData); } catch (err) { console.error(err); }
         });
-        
+
         objectivesList.appendChild(item);
     });
 }
@@ -697,16 +723,18 @@ if (btnCloseObjectives) {
         modalObjectives.classList.add('hidden');
     });
 }
+modalObjectives?.addEventListener('click', (e) => {
+    if (e.target === modalObjectives) modalObjectives.classList.add('hidden');
+});
 
-// Add new objective
 async function handleAddObjective() {
     const text = newObjInput.value.trim();
     if (!text) return;
-    
+
     objectivesData.push({ id: Date.now(), text, done: false });
     newObjInput.value = '';
     renderObjectives();
-    
+
     try { await updateObjectives(objectivesData); } catch (e) { console.error(e); }
 }
 
@@ -719,70 +747,69 @@ if (newObjInput) {
     });
 }
 
-// Global hotkey Shift + O
-document.addEventListener('keydown', (e) => {
-    // Only trigger if Shift + O, and not typing inside an input/textarea
-    if (e.shiftKey && e.key.toLowerCase() === 'o') {
-        const tagName = e.target.tagName.toLowerCase();
-        if (tagName === 'input' || tagName === 'textarea') return;
-        
-        e.preventDefault();
-        toggleObjectivesModal();
-    }
-    
-    // Close on Escape if open
-    if (e.key === 'Escape' && modalObjectives && !modalObjectives.classList.contains('hidden')) {
-        modalObjectives.classList.add('hidden');
-    }
-});
-
-// --- STUDY CHRONO LOGIC ---
+// Global hotkeys (Escape closes any modal/context menu; Shift + O/C/P)
 let studyChronoActive = false;
 let studyChronoPaused = false;
 let studyChronoInterval = null;
 let studyChronoStartTime = 0;
 let studyChronoAccumulatedTime = 0;
 
+function ensureChronoElements(el) {
+    if (!el || el.dataset.chronoInit) return;
+    el.innerHTML = `<div style="display:flex; align-items:center;"><svg class="chrono-pause-icon hidden" style="width:14px; height:14px; margin-right:6px;" viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4v16H6zm8 0h4v16h-4z"/></svg><span class="chrono-time">00:00</span></div>`;
+    el.dataset.chronoInit = '1';
+}
+
 function updateStudyChrono() {
     if (!studyChronoActive) return;
-    
+
     let diffMs = studyChronoAccumulatedTime;
     if (!studyChronoPaused) {
         diffMs += Date.now() - studyChronoStartTime;
     }
-    
+
     const diffSecs = Math.floor(diffMs / 1000);
     const h = Math.floor(diffSecs / 3600);
     const m = Math.floor((diffSecs % 3600) / 60);
     const s = diffSecs % 60;
-    
+
     let timeStr = '';
-    if (h > 0) {
-        timeStr += String(h).padStart(2, '0') + ':';
-    }
+    if (h > 0) timeStr += String(h).padStart(2, '0') + ':';
     timeStr += String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
-    
-    let iconHtml = studyChronoPaused ? `<svg style="width:14px; height:14px; margin-right:6px;" viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4v16H6zm8 0h4v16h-4z"/></svg>` : '';
-    const html = `<div style="display:flex; align-items:center;">${iconHtml}<span>${timeStr}</span></div>`;
-    
-    const chronoEx = $('study-chrono-ex');
-    const chronoLs = $('study-chrono-ls');
-    if (chronoEx) chronoEx.innerHTML = html;
-    if (chronoLs) chronoLs.innerHTML = html;
+
+    for (const el of [$('study-chrono-ex'), $('study-chrono-ls')]) {
+        if (!el) continue;
+        ensureChronoElements(el);
+        const timeSpan = el.querySelector('.chrono-time');
+        const pauseIcon = el.querySelector('.chrono-pause-icon');
+        if (timeSpan) timeSpan.textContent = timeStr;
+        if (pauseIcon) pauseIcon.classList.toggle('hidden', !studyChronoPaused);
+    }
 }
 
 document.addEventListener('keydown', (e) => {
-    const tagName = e.target.tagName.toLowerCase();
-    if (tagName === 'input' || tagName === 'textarea') return;
-    
-    // Shift + C toggle
-    if (e.shiftKey && e.key.toLowerCase() === 'c') {
+    if (e.key === 'Escape') {
+        document.querySelectorAll('.modal-overlay:not(.hidden)').forEach((m) => m.classList.add('hidden'));
+        document.querySelectorAll('.context-menu:not(.hidden)').forEach((c) => c.classList.add('hidden'));
+        if (translateTooltip && !translateTooltip.classList.contains('hidden')) {
+            translateTooltip.classList.add('hidden');
+        }
+        return;
+    }
+
+    const tagName = e.target.tagName ? e.target.tagName.toLowerCase() : '';
+    if (tagName === 'input' || tagName === 'textarea' || tagName === 'select' || e.target.isContentEditable) return;
+
+    if (e.shiftKey && e.key.toLowerCase() === 'o') {
+        e.preventDefault();
+        toggleObjectivesModal();
+    } else if (e.shiftKey && e.key.toLowerCase() === 'c') {
         e.preventDefault();
         studyChronoActive = !studyChronoActive;
-        
+
         const chronoEx = $('study-chrono-ex');
         const chronoLs = $('study-chrono-ls');
-        
+
         if (studyChronoActive) {
             studyChronoStartTime = Date.now();
             studyChronoAccumulatedTime = 0;
@@ -793,21 +820,20 @@ document.addEventListener('keydown', (e) => {
             if (chronoLs) chronoLs.classList.remove('hidden');
         } else {
             clearInterval(studyChronoInterval);
+            studyChronoInterval = null;
             if (chronoEx) chronoEx.classList.add('hidden');
             if (chronoLs) chronoLs.classList.add('hidden');
         }
-    }
-    
-    // Shift + P pause
-    if (e.shiftKey && e.key.toLowerCase() === 'p') {
-        if (!studyChronoActive) return; // Smart logic: ignore if not active
+    } else if (e.shiftKey && e.key.toLowerCase() === 'p') {
+        if (!studyChronoActive) return;
         e.preventDefault();
-        
+
         studyChronoPaused = !studyChronoPaused;
         if (studyChronoPaused) {
             studyChronoAccumulatedTime += Date.now() - studyChronoStartTime;
             clearInterval(studyChronoInterval);
-            updateStudyChrono(); // update immediately to show icon
+            studyChronoInterval = null;
+            updateStudyChrono();
         } else {
             studyChronoStartTime = Date.now();
             updateStudyChrono();

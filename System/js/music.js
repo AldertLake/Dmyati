@@ -1,27 +1,33 @@
+import { showToast } from './utils.js';
+
 export const musicPlayer = {
     audio: new Audio(),
     songs: [],
     currentIndex: 0,
+    loadedIndex: -1,
     isLooping: false,
     isVisible: false,
 
     init() {
+        this.audio.preload = 'none';
         this.fetchSongs();
         this.bindEvents();
-        
-        // Listen to audio events
+
         this.audio.addEventListener('timeupdate', () => this.updateProgress());
         this.audio.addEventListener('ended', () => {
             if (this.isLooping) {
                 this.audio.currentTime = 0;
-                this.audio.play();
+                this.play();
             } else {
                 this.nextSong();
             }
         });
 
-        // Global shortcut
+        // Global shortcut (ignored while typing in text inputs)
         document.addEventListener('keydown', (e) => {
+            const tagName = e.target.tagName ? e.target.tagName.toLowerCase() : '';
+            if (tagName === 'input' || tagName === 'textarea' || tagName === 'select' || e.target.isContentEditable) return;
+
             if (e.shiftKey && e.key.toLowerCase() === 'm') {
                 e.preventDefault();
                 this.toggleVisibility();
@@ -32,37 +38,72 @@ export const musicPlayer = {
     async fetchSongs() {
         try {
             const res = await fetch('/api/music');
+            if (!res.ok) return;
             const data = await res.json();
             this.songs = data.songs || [];
+            const titleEl = document.getElementById('music-player-title');
             if (this.songs.length > 0) {
-                this.loadSong(0);
-            } else {
-                document.getElementById('music-player-title').textContent = 'Aucune piste';
+                this.currentIndex = 0;
+                this.loadedIndex = -1;
+                if (titleEl) titleEl.textContent = this.songs[0].replace(/\.[^/.]+$/, '');
+            } else if (titleEl) {
+                titleEl.textContent = 'Aucune piste';
             }
         } catch (e) {
             console.error('Failed to load music', e);
         }
     },
 
-    loadSong(index) {
+    loadSong(index, autoSetSrc = true) {
         if (index < 0 || index >= this.songs.length) return;
         this.currentIndex = index;
         const songName = this.songs[index];
-        this.audio.src = `/Music/${encodeURIComponent(songName)}`;
-        document.getElementById('music-player-title').textContent = songName.replace(/\.[^/.]+$/, "");
+        if (autoSetSrc) {
+            this.audio.src = `/Music/${encodeURIComponent(songName)}`;
+            this.loadedIndex = index;
+        }
+        const titleEl = document.getElementById('music-player-title');
+        if (titleEl) titleEl.textContent = songName.replace(/\.[^/.]+$/, '');
+    },
+
+    ensureLoaded() {
+        if (this.songs.length === 0) return false;
+        if (this.loadedIndex !== this.currentIndex || !this.audio.src) {
+            this.loadSong(this.currentIndex, true);
+        }
+        return true;
+    },
+
+    setPlayingUI(playing) {
+        const iconPlay = document.getElementById('music-icon-play');
+        const iconPause = document.getElementById('music-icon-pause');
+        if (!iconPlay || !iconPause) return;
+        if (playing) {
+            iconPlay.classList.add('hidden');
+            iconPause.classList.remove('hidden');
+        } else {
+            iconPlay.classList.remove('hidden');
+            iconPause.classList.add('hidden');
+        }
     },
 
     play() {
-        if (this.songs.length === 0) return;
-        this.audio.play();
-        document.getElementById('music-icon-play').classList.add('hidden');
-        document.getElementById('music-icon-pause').classList.remove('hidden');
+        if (!this.ensureLoaded()) return;
+        const p = this.audio.play();
+        if (p && typeof p.then === 'function') {
+            p.then(() => this.setPlayingUI(true)).catch((err) => {
+                console.error('Audio play failed:', err);
+                this.setPlayingUI(false);
+                showToast('Lecture audio impossible', 'error');
+            });
+        } else {
+            this.setPlayingUI(true);
+        }
     },
 
     pause() {
         this.audio.pause();
-        document.getElementById('music-icon-play').classList.remove('hidden');
-        document.getElementById('music-icon-pause').classList.add('hidden');
+        this.setPlayingUI(false);
     },
 
     togglePlay() {
@@ -72,46 +113,41 @@ export const musicPlayer = {
 
     nextSong() {
         if (this.songs.length === 0) return;
-        let nextIndex = this.currentIndex + 1;
-        if (nextIndex >= this.songs.length) nextIndex = 0; // wrap around
-        this.loadSong(nextIndex);
+        const nextIndex = (this.currentIndex + 1) % this.songs.length;
+        this.loadSong(nextIndex, true);
         this.play();
     },
 
     prevSong() {
         if (this.songs.length === 0) return;
-        let prevIndex = this.currentIndex - 1;
-        if (prevIndex < 0) prevIndex = this.songs.length - 1; // wrap around
-        this.loadSong(prevIndex);
+        const prevIndex = (this.currentIndex - 1 + this.songs.length) % this.songs.length;
+        this.loadSong(prevIndex, true);
         this.play();
     },
 
     toggleLoop() {
         this.isLooping = !this.isLooping;
         const btn = document.getElementById('music-btn-loop');
-        if (this.isLooping) btn.classList.add('active');
-        else btn.classList.remove('active');
+        if (btn) btn.classList.toggle('active', this.isLooping);
     },
 
     toggleVisibility() {
         this.isVisible = !this.isVisible;
         const player = document.getElementById('music-player');
-        if (this.isVisible) {
-            player.classList.remove('hidden');
-        } else {
-            player.classList.add('hidden');
-        }
+        if (player) player.classList.toggle('hidden', !this.isVisible);
     },
 
     updateProgress() {
         if (!this.audio.duration) return;
         const pct = (this.audio.currentTime / this.audio.duration) * 100;
-        document.getElementById('music-progress-bar').style.width = pct + '%';
+        const bar = document.getElementById('music-progress-bar');
+        if (bar) bar.style.width = pct + '%';
     },
 
     seek(e) {
         if (!this.audio.duration) return;
         const container = document.getElementById('music-progress-container');
+        if (!container) return;
         const rect = container.getBoundingClientRect();
         const clickX = e.clientX - rect.left;
         const pct = Math.max(0, Math.min(1, clickX / rect.width));
@@ -119,11 +155,11 @@ export const musicPlayer = {
     },
 
     bindEvents() {
-        document.getElementById('music-btn-play').addEventListener('click', () => this.togglePlay());
-        document.getElementById('music-btn-next').addEventListener('click', () => this.nextSong());
-        document.getElementById('music-btn-prev').addEventListener('click', () => this.prevSong());
-        document.getElementById('music-btn-loop').addEventListener('click', () => this.toggleLoop());
-        document.getElementById('music-btn-close').addEventListener('click', () => this.toggleVisibility());
-        document.getElementById('music-progress-container').addEventListener('click', (e) => this.seek(e));
+        document.getElementById('music-btn-play')?.addEventListener('click', () => this.togglePlay());
+        document.getElementById('music-btn-next')?.addEventListener('click', () => this.nextSong());
+        document.getElementById('music-btn-prev')?.addEventListener('click', () => this.prevSong());
+        document.getElementById('music-btn-loop')?.addEventListener('click', () => this.toggleLoop());
+        document.getElementById('music-btn-close')?.addEventListener('click', () => this.toggleVisibility());
+        document.getElementById('music-progress-container')?.addEventListener('click', (e) => this.seek(e));
     }
 };

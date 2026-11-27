@@ -3,13 +3,13 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Dmiati</title>
+    <title>Dmyati</title>
     <link rel="icon" type="image/svg+xml" href="System/images/Demiati.svg">
     <meta name="description" content="Préparez vos examens avec des exercices interactifs QCU/QCM.">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+    <link rel="stylesheet" href="/vendor/katex/katex.min.css">
     <link rel="stylesheet" href="System/style.css">
 </head>
 <body>
@@ -144,7 +144,7 @@
                 </div>
                 <div class="form-group">
                     <label for="module-icon">Icône (Emoji)</label>
-                    <input type="text" id="module-icon" placeholder="ex: ⚛️" autocomplete="off" maxlength="5">
+                    <input type="text" id="module-icon" placeholder="ex: ⚛️" autocomplete="off" maxlength="16">
                 </div>
                 <div class="form-group">
                     <label for="module-info">Instructions pour l'IA (Optionnel)</label>
@@ -172,6 +172,7 @@
             </div>
             <div class="modal-footer">
                 <button class="btn btn-ghost" id="btn-cancel-restart">Annuler</button>
+                <button class="btn btn-outline" id="btn-view-results">Voir les résultats</button>
                 <button class="btn btn-primary" id="btn-confirm-restart" style="background: var(--error); border-color: var(--error);">Recommencer</button>
             </div>
         </div>
@@ -202,7 +203,7 @@
                 </div>
                 <div class="form-group">
                     <label for="rename-icon">Icône (Emoji)</label>
-                    <input type="text" id="rename-icon" autocomplete="off" maxlength="5">
+                    <input type="text" id="rename-icon" autocomplete="off" maxlength="16">
                 </div>
             </div>
             <div class="modal-footer">
@@ -238,13 +239,10 @@
     <!-- Settings Modal -->
 
 
-        <!-- Content Context Menu -->
-        <div id="content-context-menu" class="context-menu hidden">
-            <div class="menu-item text-error" id="menu-item-delete-content">
-                <span class="menu-icon">🗑️</span>
-                <span>Supprimer</span>
-            </div>
-        </div>
+    <!-- Content Context Menu -->
+    <div id="content-context-menu" class="context-menu hidden">
+        <button id="menu-item-delete-content" class="danger"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>Supprimer</button>
+    </div>
 
     <div id="modal-settings" class="modal-overlay hidden">
         <div class="modal-container" style="max-width: 700px;">
@@ -254,8 +252,8 @@
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                 </button>
             </div>
-            <div class="modal-body settings-body" style="display: flex; gap: 24px;">
-                <div style="flex: 1;">
+            <div class="modal-body settings-body settings-grid">
+                <div class="settings-col">
                     <div class="settings-section">
                     <h4>Apparence</h4>
                     <div class="settings-row">
@@ -313,25 +311,37 @@
                 </div>
                 </div>
                 
-                <div style="flex: 1; border-left: 1px solid var(--border); padding-left: 24px;">
+                <div class="settings-col settings-col-shortcuts">
                     <div class="settings-section">
                         <h4>Raccourcis Clavier</h4>
-                        <div class="shortcut-list" style="display: flex; flex-direction: column; gap: 12px; margin-top: 12px;">
-                            <div style="display: flex; justify-content: space-between; align-items: center;">
-                                <span style="font-size: 14px; color: var(--text-primary);">Ouvrir les Objectifs</span>
-                                <kbd style="background: var(--bg-hover); padding: 4px 8px; border-radius: 4px; font-family: monospace; font-size: 12px; border: 1px solid var(--border); color: var(--accent);">Shift + O</kbd>
+                        <div class="shortcut-list">
+                            <div class="shortcut-row">
+                                <span>Ouvrir les Objectifs</span>
+                                <kbd class="kbd">Shift + O</kbd>
                             </div>
-                            <div style="display: flex; justify-content: space-between; align-items: center;">
-                                <span style="font-size: 14px; color: var(--text-primary);">Lancer Chrono d'Étude</span>
-                                <kbd style="background: var(--bg-hover); padding: 4px 8px; border-radius: 4px; font-family: monospace; font-size: 12px; border: 1px solid var(--border); color: var(--accent);">Shift + C</kbd>
+                            <div class="shortcut-row">
+                                <span>Lancer Chrono d'Étude</span>
+                                <kbd class="kbd">Shift + C</kbd>
                             </div>
-                            <div style="display: flex; justify-content: space-between; align-items: center;">
-                                <span style="font-size: 14px; color: var(--text-primary);">Pause Chrono</span>
-                                <kbd style="background: var(--bg-hover); padding: 4px 8px; border-radius: 4px; font-family: monospace; font-size: 12px; border: 1px solid var(--border); color: var(--accent);">Shift + P</kbd>
+                            <div class="shortcut-row">
+                                <span>Pause Chrono</span>
+                                <kbd class="kbd">Shift + P</kbd>
                             </div>
-                            <div style="display: flex; justify-content: space-between; align-items: center;">
-                                <span style="font-size: 14px; color: var(--text-primary);">Lecteur de Musique</span>
-                                <kbd style="background: var(--bg-hover); padding: 4px 8px; border-radius: 4px; font-family: monospace; font-size: 12px; border: 1px solid var(--border); color: var(--accent);">Shift + M</kbd>
+                            <div class="shortcut-row">
+                                <span>Lecteur de Musique</span>
+                                <kbd class="kbd">Shift + M</kbd>
+                            </div>
+                            <div class="shortcut-row">
+                                <span>Question Préc. / Suiv.</span>
+                                <kbd class="kbd">← / →</kbd>
+                            </div>
+                            <div class="shortcut-row">
+                                <span>Choisir Option</span>
+                                <kbd class="kbd">A–D / 1–4</kbd>
+                            </div>
+                            <div class="shortcut-row">
+                                <span>Afficher l'Indice</span>
+                                <kbd class="kbd">H</kbd>
                             </div>
                         </div>
                     </div>
@@ -407,11 +417,10 @@
         </div>
     </div>
 
-    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+    <script defer src="/vendor/katex/katex.min.js"></script>
+    <script defer src="/vendor/katex/contrib/auto-render.min.js"></script>
+    <script defer src="/vendor/marked/marked.umd.js"></script>
+    <script defer src="/vendor/dompurify/purify.min.js"></script>
     <script type="module" src="System/js/main.js"></script>
 </body>
 </html>

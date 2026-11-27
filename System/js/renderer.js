@@ -1,5 +1,34 @@
 import { state } from './state.js';
-import { esc, parseMd } from './utils.js';
+import { parseMd } from './utils.js';
+
+const scriptPromises = new Map();
+
+function loadScriptOnce(src) {
+    if (scriptPromises.has(src)) return scriptPromises.get(src);
+    const promise = new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = src;
+        script.async = true;
+        script.onload = () => resolve();
+        script.onerror = () => {
+            scriptPromises.delete(src);
+            reject(new Error(`Failed to load script: ${src}`));
+        };
+        document.head.appendChild(script);
+    });
+    scriptPromises.set(src, promise);
+    return promise;
+}
+
+async function ensureMermaid() {
+    if (typeof mermaid !== 'undefined') return;
+    await loadScriptOnce('/vendor/mermaid/mermaid.min.js');
+}
+
+async function ensureChartJS() {
+    if (typeof Chart !== 'undefined') return;
+    await loadScriptOnce('/vendor/chartjs/chart.umd.min.js');
+}
 
 /* ==================== CONTENT BLOCKS ==================== */
 export function renderContentBlock(block) {
@@ -41,8 +70,12 @@ export function renderContentBlock(block) {
         }
         case 'image': {
             const img = document.createElement('img');
-            img.src = block.src || '';
+            const src = typeof block.src === 'string' ? block.src.trim() : '';
+            if (src && !/^\s*javascript:/i.test(src)) {
+                img.src = src;
+            }
             img.alt = block.alt || '';
+            img.loading = 'lazy';
             img.style.maxWidth = '100%';
             img.style.borderRadius = 'var(--r-md)';
             img.style.margin = '12px 0';
@@ -52,13 +85,13 @@ export function renderContentBlock(block) {
         case 'mermaid': {
             el.className = 'content-mermaid';
             el.dataset.mermaidCode = block.content || '';
-            el.textContent = 'Loading diagram...';
+            el.textContent = 'Chargement du diagramme...';
             break;
         }
         case 'chart': {
             el.className = 'content-chart';
             const canvas = document.createElement('canvas');
-            canvas.id = 'chart-' + Date.now() + '-' + Math.random().toString(36).substr(2, 6);
+            canvas.id = 'chart-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
             el.appendChild(canvas);
             el.dataset.chartConfig = JSON.stringify(block);
             break;
@@ -81,7 +114,7 @@ export function renderAllMath(container) {
                 { left: '\\[', right: '\\]', display: true },
             ],
             throwOnError: false,
-            trust: true,
+            trust: false,
         });
     }
 }
@@ -92,13 +125,24 @@ let mermaidCounter = 0;
 export function initMermaid() {
     if (typeof mermaid !== 'undefined') {
         const theme = (document.documentElement.getAttribute('data-theme') || 'dark') === 'dark' ? 'dark' : 'default';
-        mermaid.initialize({ startOnLoad: false, theme: theme, securityLevel: 'loose' });
+        mermaid.initialize({ startOnLoad: false, theme, securityLevel: 'strict' });
     }
 }
 
 export async function renderMermaidBlocks(container) {
-    if (typeof mermaid === 'undefined') return;
+    if (!container) return;
     const blocks = container.querySelectorAll('.content-mermaid[data-mermaid-code]');
+    if (blocks.length === 0) return;
+
+    try {
+        await ensureMermaid();
+    } catch (e) {
+        console.error('Mermaid load error:', e);
+        blocks.forEach((b) => { b.innerHTML = '<em style="color:var(--error)">Erreur de chargement du diagramme</em>'; });
+        return;
+    }
+
+    initMermaid();
     for (const block of blocks) {
         const code = block.dataset.mermaidCode;
         if (!code) continue;
@@ -115,24 +159,45 @@ export async function renderMermaidBlocks(container) {
 }
 
 /* ==================== CHARTS ==================== */
-export function renderCharts(container) {
-    if (typeof Chart === 'undefined') return;
-    // Destroy previous chart instances
-    state.chartInstances.forEach((c) => c.destroy());
-    state.chartInstances = [];
+export async function renderCharts(container) {
+    if (!container) return;
+
+    // Destroy chart instances attached to this container or detached from DOM
+    const remaining = [];
+    for (const chart of state.chartInstances) {
+        if (!chart.canvas || !document.body.contains(chart.canvas) || container.contains(chart.canvas)) {
+            chart.destroy();
+        } else {
+            remaining.push(chart);
+        }
+    }
+    state.chartInstances = remaining;
 
     const blocks = container.querySelectorAll('.content-chart[data-chart-config]');
+    if (blocks.length === 0) return;
+
+    try {
+        await ensureChartJS();
+    } catch (e) {
+        console.error('Chart.js load error:', e);
+        blocks.forEach((b) => { b.innerHTML = '<em style="color:var(--error)">Erreur de chargement du graphique</em>'; });
+        return;
+    }
+
     const isDark = (document.documentElement.getAttribute('data-theme') || 'dark') === 'dark';
     const textColor = isDark ? '#e8e8f0' : '#1a1a2e';
     const gridColor = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.07)';
-
-    const defaultColors = ['#7b6cf6','#f472b6','#34d399','#fbbf24','#60a5fa','#fb7185','#a78bfa','#38bdf8'];
+    const defaultColors = ['#7b6cf6', '#f472b6', '#34d399', '#fbbf24', '#60a5fa', '#fb7185', '#a78bfa', '#38bdf8'];
 
     blocks.forEach((block) => {
         try {
             const config = JSON.parse(block.dataset.chartConfig);
-            const canvas = block.querySelector('canvas');
-            if (!canvas) return;
+            let canvas = block.querySelector('canvas');
+            if (!canvas) {
+                canvas = document.createElement('canvas');
+                block.innerHTML = '';
+                block.appendChild(canvas);
+            }
 
             const dataObj = config.data || { labels: config.labels, datasets: config.datasets };
             const datasets = (dataObj.datasets || []).map((ds, i) => ({
@@ -144,7 +209,7 @@ export function renderCharts(container) {
 
             const chart = new Chart(canvas, {
                 type: config.chartType || 'bar',
-                data: { labels: dataObj.labels || [], datasets: datasets },
+                data: { labels: dataObj.labels || [], datasets },
                 options: {
                     responsive: true,
                     maintainAspectRatio: true,

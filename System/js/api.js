@@ -23,6 +23,16 @@ export async function saveProgress(progress) {
     return r.json();
 }
 
+export async function patchExerciseProgress(key, value) {
+    const r = await fetch('/api/progress', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key, value })
+    });
+    if (!r.ok) throw new Error('Erreur API');
+    return r.json();
+}
+
 export async function createModule(name, icon, info = '') {
     const r = await fetch('/api/modules', {
         method: 'POST',
@@ -34,30 +44,31 @@ export async function createModule(name, icon, info = '') {
 }
 
 export async function fetchExercises(folder) {
-    const r = await fetch(`Modules/${folder}/exercices/index.json?t=` + Date.now());
+    const r = await fetch(`Modules/${encodeURIComponent(folder)}/exercices/index.json?t=` + Date.now());
     if (!r.ok) throw new Error(r.status);
     return r.json();
 }
 
 export async function fetchLessons(folder) {
-    const r = await fetch(`Modules/${folder}/Cour/index.json?t=` + Date.now());
+    const r = await fetch(`Modules/${encodeURIComponent(folder)}/Cour/index.json?t=` + Date.now());
     if (!r.ok) throw new Error(r.status);
     return r.json();
 }
 
 export async function fetchExerciseData(folder, file) {
-    const r = await fetch(`Modules/${folder}/exercices/${file}?t=` + Date.now());
+    const r = await fetch(`Modules/${encodeURIComponent(folder)}/exercices/${encodeURIComponent(file)}?t=` + Date.now());
     if (!r.ok) throw new Error(r.status);
     return r.json();
 }
 
 export async function fetchLessonData(folder, file) {
-    const r = await fetch(`Modules/${folder}/Cour/${file}?t=` + Date.now());
+    const r = await fetch(`Modules/${encodeURIComponent(folder)}/Cour/${encodeURIComponent(file)}?t=` + Date.now());
     if (!r.ok) throw new Error(r.status);
     return r.json();
 }
+
 export async function updateModule(folder, name, icon) {
-    const r = await fetch(`/api/modules/${folder}`, {
+    const r = await fetch(`/api/modules/${encodeURIComponent(folder)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, icon })
@@ -67,19 +78,19 @@ export async function updateModule(folder, name, icon) {
 }
 
 export async function deleteModule(folder) {
-    const r = await fetch(`/api/modules/${folder}`, { method: 'DELETE' });
+    const r = await fetch(`/api/modules/${encodeURIComponent(folder)}`, { method: 'DELETE' });
     if (!r.ok) throw new Error('Erreur API');
     return r.json();
 }
 
 export async function fetchModuleInfo(folder) {
-    const r = await fetch(`/api/modules/${folder}/info?t=` + Date.now());
+    const r = await fetch(`/api/modules/${encodeURIComponent(folder)}/info?t=` + Date.now());
     if (!r.ok) throw new Error(r.status);
     return r.json();
 }
 
 export async function updateModuleInfo(folder, info) {
-    const r = await fetch(`/api/modules/${folder}/info`, {
+    const r = await fetch(`/api/modules/${encodeURIComponent(folder)}/info`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ info })

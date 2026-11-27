@@ -25,6 +25,8 @@ Desktop.ini
 
 # AI Agents Data (Optional, uncomment to keep them private)
 .agents/
+!System/agent_templates/.agents/
+!System/agent_templates/.agents/**
 
 # User Data (Uncomment these if you want to share an empty website template without your own modules)
 Modules/*

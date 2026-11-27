@@ -13,6 +13,8 @@ html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
     --bg-card: #15151f;
     --bg-card-hover: #1b1b2a;
     --bg-elevated: #1e1e2c;
+    --bg-hover: rgba(255,255,255,0.06);
+    --bg-panel: #111119;
     --bg-input: rgba(255,255,255,0.04);
 
     --accent: #4f46e5;
@@ -96,26 +98,26 @@ body {
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
 
 /* -------------------- HOME -------------------- */
-.home-hero { text-align: center; padding: 44px 0 28px; }
+.home-hero { text-align: center; padding: 44px 0 24px; margin-bottom: 24px; }
 .home-logo {
     height: 48px;
     margin-bottom: 6px;
     display: inline-block;
 }
-.home-subtitle { font-size: 15px; color: var(--text-secondary); }
+.home-subtitle { font-size: 16px; color: var(--text-secondary); }
 
-.home-toolbar { display: flex; align-items: center; gap: 12px; margin-bottom: 24px; }
+.home-toolbar { display: flex; align-items: center; gap: 12px; margin-bottom: 32px; flex-wrap: wrap; justify-content: center; }
 
-.search-box { flex: 1; position: relative; }
+.search-box { flex: 1; position: relative; max-width: 400px; min-width: 200px; }
 .search-icon { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); width: 18px; height: 18px; color: var(--text-muted); pointer-events: none; }
 .search-box input {
-    width: 100%; padding: 11px 16px 11px 42px;
-    background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--r-lg);
-    color: var(--text-primary); font-family: var(--font); font-size: 14px; outline: none;
-    transition: all 200ms var(--ease);
+    width: 100%; height: 44px; padding: 0 16px 0 44px;
+    background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--r-md);
+    color: var(--text-primary); font-family: var(--font); font-size: 15px; outline: none;
+    transition: all 150ms var(--ease);
 }
 .search-box input::placeholder { color: var(--text-muted); }
-.search-box input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); }
+.search-box input:focus { border-color: var(--accent); background: var(--bg-surface); box-shadow: 0 0 0 3px var(--accent-glow); }
 
 /* -------------------- MODULE ACCORDION -------------------- */
 .module-accordion {
@@ -596,61 +598,16 @@ body {
 .option-item.incorrect .option-radio, .option-item.incorrect .option-checkbox { border-color: var(--error); }
 .option-item.incorrect .option-radio::after, .option-item.incorrect .option-checkbox::after { background: var(--error); transform: scale(1); }
 .option-result-icon { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); font-size: 16px; }
+.result-explanation {
+    margin-top: 14px; padding: 12px 14px;
+    background: var(--bg-input); border-left: 3px solid var(--accent);
+    border-radius: var(--r-sm); font-size: 14px; line-height: 1.6;
+    color: var(--text-secondary);
+}
+.result-explanation strong { color: var(--text-primary); }
 
 /* ==================== BUTTONS ==================== */
-/* ==================== HOME VIEW ==================== */
-.home-hero { margin-bottom: 24px; text-align: center; }
-.home-title {
-    font-size: 32px; font-weight: 800; color: var(--text-primary); letter-spacing: -1px; margin-bottom: 8px;
-}
-.home-subtitle { font-size: 16px; color: var(--text-secondary); }
-
-.home-tabs {
-    display: flex; justify-content: center; gap: 12px; margin-bottom: 24px;
-}
-.home-tab {
-    padding: 10px 20px; border-radius: var(--r-full); font-size: 15px; font-weight: 600;
-    background: var(--bg-input); color: var(--text-secondary); border: 1px solid var(--border);
-    cursor: pointer; transition: all 150ms var(--ease);
-}
-.home-tab:hover { background: var(--bg-elevated); color: var(--text-primary); }
-.home-tab.active {
-    background: var(--accent); color: white; border-color: var(--accent);
-}
-
-.home-toolbar {
-    display: flex; gap: 12px; margin-bottom: 32px; flex-wrap: wrap; justify-content: center;
-}
-.search-box {
-    position: relative; flex: 1; max-width: 400px; min-width: 200px;
-}
-.search-box input {
-    width: 100%; height: 44px; padding: 0 16px 0 44px;
-    border: 1px solid var(--border); border-radius: var(--r-md);
-    background: var(--bg-input); color: var(--text-primary);
-    font-size: 15px; transition: all 150ms var(--ease);
-}
-.search-box input:focus { border-color: var(--accent); background: var(--bg-surface); outline: none; }
-/* Search icon styling is handled above */
-
 .exercise-list { display: flex; flex-direction: column; gap: 10px; margin-bottom: 40px; }
-
-.module-section {}
-.module-title {
-    font-size: 20px; font-weight: 700; color: var(--text-primary);
-    margin-bottom: 16px; display: flex; align-items: center; gap: 8px;
-    padding-bottom: 8px; border-bottom: 1px solid var(--border);
-    flex-wrap: wrap;
-}
-.module-badge {
-    margin-left: auto; font-size: 13px; font-weight: 600; padding: 4px 10px;
-    background: var(--bg-elevated); color: var(--text-secondary);
-    border-radius: var(--r-full); border: 1px solid var(--border);
-}
-
-.module-grid {
-    display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 20px;
-}
 .btn {
     display: inline-flex; align-items: center; gap: 8px;
     padding: 10px 18px; border: 1px solid var(--border); border-radius: var(--r-md);
@@ -703,7 +660,6 @@ body {
     .home-hero { padding: 24px 0 16px; }
     .home-logo { height: 38px; }
     .home-toolbar { flex-direction: column; padding: 0 16px; }
-    .exercise-grid { grid-template-columns: 1fr; padding: 0 16px; }
     .lesson-sidebar { display: none !important; }
 
     /* Show mobile tabs when exercise has énoncé */
@@ -757,6 +713,8 @@ body {
     --bg-card: #ffffff;
     --bg-card-hover: #f0f0f6;
     --bg-elevated: #eaeaf0;
+    --bg-hover: rgba(0,0,0,0.05);
+    --bg-panel: #ffffff;
     --bg-input: rgba(0,0,0,0.03);
 
     --accent: #6c5ce7;
@@ -785,13 +743,6 @@ body {
     --shadow-sm: 0 1px 3px rgba(0,0,0,0.06);
     --shadow-md: 0 4px 12px rgba(0,0,0,0.08);
     --shadow-lg: 0 8px 24px rgba(0,0,0,0.1);
-}
-
-[data-theme="light"] .exercise-card {
-    box-shadow: var(--shadow-sm);
-}
-[data-theme="light"] .exercise-card:hover {
-    box-shadow: var(--shadow-md);
 }
 
 [data-theme="light"] .katex { color: var(--text-primary); }
@@ -895,7 +846,22 @@ body {
     background: var(--bg-elevated); border-radius: 50%; padding: 1px;
 }
 .warning-badge.hidden { display: none; }
-.settings-body { padding: 0 20px 20px; }
+.settings-body { padding: 20px; }
+.settings-grid { display: flex; gap: 24px; }
+.settings-col { flex: 1; min-width: 0; }
+.settings-col-shortcuts { border-left: 1px solid var(--border); padding-left: 24px; }
+.shortcut-list { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+.shortcut-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.shortcut-row span { font-size: 14px; color: var(--text-primary); }
+.kbd {
+    background: var(--bg-hover); padding: 4px 8px; border-radius: 4px;
+    font-family: var(--font-mono); font-size: 12px;
+    border: 1px solid var(--border); color: var(--accent); white-space: nowrap;
+}
+@media (max-width: 640px) {
+    .settings-grid { flex-direction: column; }
+    .settings-col-shortcuts { border-left: none; border-top: 1px solid var(--border); padding-left: 0; padding-top: 20px; }
+}
 .settings-section { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--border); }
 .settings-section:first-child { margin-top: 0; border-top: none; }
 .settings-section h4 { font-size: 14px; color: var(--text-secondary); margin-bottom: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
@@ -969,8 +935,6 @@ body {
 .translate-lang-label { font-size: 12px; font-weight: 600; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.5px; }
 .translate-content { padding: 12px; font-size: 14.5px; line-height: 1.6; color: var(--text-primary); max-height: 200px; overflow-y: auto; }
 
-@keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
-
 /* ==================== OBJECTIVES LIST ==================== */
 .objectives-list { display: flex; flex-direction: column; gap: 10px; max-height: 400px; overflow-y: auto; padding-right: 4px; }
 .objectives-list::-webkit-scrollbar { width: 6px; }
@@ -1021,6 +985,9 @@ body {
 }
 .music-player.hidden {
     transform: translateY(20px); opacity: 0; pointer-events: none;
+}
+body:has(#view-lesson.active) .music-player {
+    bottom: 84px;
 }
 .music-player-header {
     display: flex; align-items: center; justify-content: space-between; gap: 8px;

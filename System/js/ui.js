@@ -1,6 +1,6 @@
 import { state } from './state.js';
 import { $, showToast } from './utils.js';
-import { initMermaid, renderMermaidBlocks } from './renderer.js';
+import { initMermaid, renderMermaidBlocks, renderCharts } from './renderer.js';
 
 export function showView(name) {
     state.currentView = name;
@@ -29,9 +29,16 @@ export function toggleTheme() {
     const next = current === 'dark' ? 'light' : 'dark';
     document.documentElement.setAttribute('data-theme', next);
     localStorage.setItem('dmyati-theme', next);
-    
+
     initMermaid();
-    const body = $('exercise-body');
-    if (body) renderMermaidBlocks(body);
+    const exerciseBody = $('exercise-body');
+    const lessonBody = $('lesson-body');
+    if (state.currentView === 'exercise' && exerciseBody) {
+        renderMermaidBlocks(exerciseBody);
+        renderCharts(exerciseBody);
+    } else if (state.currentView === 'lesson' && lessonBody) {
+        renderMermaidBlocks(lessonBody);
+        renderCharts(lessonBody);
+    }
     showToast(next === 'dark' ? '🌙 Mode sombre' : '☀️ Mode clair', 'success');
 }

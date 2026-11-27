@@ -2,7 +2,6 @@ export const state = {
     modules: [],
     exerciseList: [],
     lessonList: [],
-    currentTab: 'exercices',
     currentExercise: null,
     userAnswers: {},
     currentQIndex: 0,
@@ -10,4 +9,5 @@ export const state = {
     currentViewData: null,
     progress: {},
     chartInstances: [],
+    openModules: new Set(),
 };

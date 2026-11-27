@@ -1,39 +1,95 @@
 import { state } from './state.js';
-import { $, esc, parseMd, arrEq, showToast } from './utils.js';
-import { fetchExerciseData } from './api.js';
+import { $, esc, parseMd, arrEq, showToast, isValidHexColor } from './utils.js';
+import { fetchExerciseData, patchExerciseProgress } from './api.js';
 import { renderContentBlock, renderAllMath, renderMermaidBlocks, renderCharts } from './renderer.js';
 import { showView } from './ui.js';
 
+let saveProgressTimer = null;
+let splitDragAbortController = null;
+
+export function cancelPendingProgressSave() {
+    if (saveProgressTimer) {
+        clearTimeout(saveProgressTimer);
+        saveProgressTimer = null;
+    }
+}
+
+function scheduleProgressSave(exKey, value) {
+    cancelPendingProgressSave();
+    saveProgressTimer = setTimeout(() => {
+        saveProgressTimer = null;
+        patchExerciseProgress(exKey, value).catch(console.error);
+    }, 250);
+}
+
 /* ==================== OPEN EXERCISE ==================== */
-export async function openExercise(ex) {
+export async function openExercise(ex, options = {}) {
     try {
+        cancelPendingProgressSave();
         const data = await fetchExerciseData(ex.moduleFolder, ex.file);
         state.currentExercise = data;
         state.currentViewData = { type: 'exercise', data: ex };
-        
+
         const exKey = ex.moduleFolder + '/' + ex.file;
         const prog = state.progress && state.progress[exKey];
         state.userAnswers = prog && prog.answers ? JSON.parse(JSON.stringify(prog.answers)) : {};
-        
-        let firstUnanswered = 0;
+
         const questions = data.questions || [];
-        if (prog && prog.answers) {
-            for (let i = 0; i < questions.length; i++) {
-                const qId = questions[i].id != null ? questions[i].id : i + 1;
-                if (!state.userAnswers[qId]) {
-                    firstUnanswered = i;
-                    break;
+        if (options.preserveIndex && state.currentQIndex >= 0 && state.currentQIndex < questions.length) {
+            // Keep current index on SSE refresh
+        } else {
+            let firstUnanswered = 0;
+            if (prog && prog.answers) {
+                for (let i = 0; i < questions.length; i++) {
+                    const qId = questions[i].id != null ? questions[i].id : i + 1;
+                    if (!state.userAnswers[qId]) {
+                        firstUnanswered = i;
+                        break;
+                    }
                 }
             }
+            state.currentQIndex = prog && prog.status !== 'incomplete' ? 0 : firstUnanswered;
         }
-        
-        state.currentQIndex = prog && prog.status !== 'incomplete' ? 0 : firstUnanswered;
+
         renderExercise(data);
         showView('exercise');
     } catch (e) {
         console.error(e);
-        showToast('Impossible de charger l\'exercice', 'error');
+        showToast("Impossible de charger l'exercice", 'error');
     }
+}
+
+/* ==================== VIEW SAVED RESULTS ==================== */
+export async function viewExerciseResults(ex) {
+    try {
+        cancelPendingProgressSave();
+        const data = await fetchExerciseData(ex.moduleFolder, ex.file);
+        state.currentExercise = data;
+        state.currentViewData = { type: 'exercise', data: ex };
+
+        const exKey = ex.moduleFolder + '/' + ex.file;
+        const prog = state.progress && state.progress[exKey];
+        state.userAnswers = prog && prog.answers ? JSON.parse(JSON.stringify(prog.answers)) : {};
+
+        const questions = data.questions || [];
+        const correct = countCorrectAnswers(questions);
+        renderResults(correct, questions.length, questions);
+        showView('results');
+    } catch (e) {
+        console.error(e);
+        showToast('Impossible de charger les résultats', 'error');
+    }
+}
+
+function countCorrectAnswers(questions) {
+    let correct = 0;
+    questions.forEach((q, idx) => {
+        const qId = q.id != null ? q.id : idx + 1;
+        const userAns = (state.userAnswers[qId] || []).slice().sort();
+        const correctAns = (q.answer || []).slice().sort();
+        if (arrEq(userAns, correctAns)) correct++;
+    });
+    return correct;
 }
 
 /* ==================== RENDER EXERCISE ==================== */
@@ -42,13 +98,11 @@ function renderExercise(data) {
     body.innerHTML = '';
     body.className = 'exercise-body';
 
-    // Topbar title
     $('topbar-title').textContent = data.title || 'Exercice';
 
     const hasEnonce = (data.enonce && data.enonce.length > 0) || (data.cases && data.cases.length > 0);
     const questions = data.questions || [];
 
-    // Mobile tabs visibility
     const mobileTabs = $('mobile-tabs');
     if (hasEnonce) {
         mobileTabs.classList.add('visible');
@@ -60,8 +114,24 @@ function renderExercise(data) {
         mobileTabs.classList.remove('visible');
     }
 
+    const COLD_COLORS = [
+        '#2563eb', // Deep Blue
+        '#06b6d4', // Bright Cyan
+        '#10b981', // Emerald Green
+        '#8b5cf6', // Vivid Violet
+        '#64748b'  // Slate Gray
+    ];
+
+    if (data.cases) {
+        const availableColors = [...COLD_COLORS].sort(() => Math.random() - 0.5);
+        data.cases.forEach((caseData, idx) => {
+            if (!isValidHexColor(caseData.color)) {
+                caseData.color = availableColors.pop() || COLD_COLORS[idx % COLD_COLORS.length];
+            }
+        });
+    }
+
     if (hasEnonce) {
-        // ---- SPLIT LAYOUT ----
         const left = document.createElement('div');
         left.className = 'split-left';
         left.id = 'split-left';
@@ -70,63 +140,45 @@ function renderExercise(data) {
         if (data.enonce) {
             data.enonce.forEach((block) => left.appendChild(renderContentBlock(block)));
         }
-        // Highly distinct cold colors
-        const COLD_COLORS = [
-            '#2563eb', // Deep Blue
-            '#06b6d4', // Bright Cyan
-            '#10b981', // Emerald Green
-            '#8b5cf6', // Vivid Violet
-            '#64748b'  // Slate Gray
-        ];
-        let availableColors = [...COLD_COLORS].sort(() => Math.random() - 0.5);
 
         if (data.cases) {
-            data.cases.forEach((caseData, idx) => {
-                if (!caseData.color) {
-                    caseData.color = availableColors.pop() || COLD_COLORS[idx % COLD_COLORS.length];
-                }
-                
-                const parts = (caseData.title || caseData.id).split(':');
+            data.cases.forEach((caseData) => {
+                const safeColor = isValidHexColor(caseData.color) ? caseData.color : '#2563eb';
+                const parts = (caseData.title || caseData.id || '').split(':');
                 const shortTitle = parts[0].trim();
                 const actualTitle = parts.slice(1).join(':').trim();
-                
+
                 const caseContainer = document.createElement('div');
                 caseContainer.className = 'case-container';
-                
+
                 const header = document.createElement('div');
                 header.className = 'case-header-static';
-                
-                let html = `<span class="q-case-badge enonce-badge" style="color: ${caseData.color}; background: ${caseData.color}26; border: 1px solid ${caseData.color}4d;">${esc(shortTitle)}</span>`;
+
+                let html = `<span class="q-case-badge enonce-badge" style="color: ${safeColor}; background: ${safeColor}26; border: 1px solid ${safeColor}4d;">${esc(shortTitle)}</span>`;
                 if (actualTitle) {
                     html += `<span class="q-case-badge enonce-badge" style="color: var(--text-secondary); background: var(--bg-elevated); border: 1px solid var(--border); text-transform: none; letter-spacing: normal;">${esc(actualTitle)}</span>`;
                 }
                 header.innerHTML = html;
-                
+
                 caseContainer.appendChild(header);
-                
-                (caseData.content || []).forEach(b => caseContainer.appendChild(renderContentBlock(b)));
-                
+                (caseData.content || []).forEach((b) => caseContainer.appendChild(renderContentBlock(b)));
                 left.appendChild(caseContainer);
             });
         }
         body.appendChild(left);
 
-        // Divider
         const divider = document.createElement('div');
         divider.className = 'split-divider';
         divider.id = 'split-divider';
         divider.innerHTML = '<div class="grip"></div>';
         body.appendChild(divider);
 
-        // Right panel
         const right = createQuestionsPanel(questions);
         right.classList.add('split-right');
         body.appendChild(right);
 
-        // Init split-pane drag
         initSplitDrag(body, left, divider);
     } else {
-        // ---- FULL LAYOUT (no énoncé) ----
         const panel = createQuestionsPanel(questions);
         panel.classList.add('full-questions');
         body.appendChild(panel);
@@ -136,7 +188,8 @@ function renderExercise(data) {
     renderMermaidBlocks(body);
     renderCharts(body);
 
-    showQuestion(0);
+    const startIdx = (state.currentQIndex >= 0 && state.currentQIndex < questions.length) ? state.currentQIndex : 0;
+    showQuestion(startIdx, '');
 }
 
 /* ==================== QUESTIONS PANEL ==================== */
@@ -153,10 +206,10 @@ function createQuestionsPanel(questions) {
         dot.dataset.index = i;
         dot.title = 'Question ' + (q.id != null ? q.id : i + 1);
         if (q.caseId && state.currentExercise && state.currentExercise.cases) {
-            const cObj = state.currentExercise.cases.find(c => c.id === q.caseId);
-            if (cObj && cObj.color) {
+            const cObj = state.currentExercise.cases.find((c) => c.id === q.caseId);
+            if (cObj && isValidHexColor(cObj.color)) {
                 dot.style.setProperty('--case-color', cObj.color);
-                dot.style.setProperty('--case-color-alpha', cObj.color + '40'); // 25% opacity for glow
+                dot.style.setProperty('--case-color-alpha', cObj.color + '40');
             }
         }
         dot.addEventListener('click', () => showQuestion(i));
@@ -184,27 +237,23 @@ function createQuestionsPanel(questions) {
     `;
     panel.appendChild(nav);
 
-
-
-    setTimeout(() => {
-        const prevBtn = $('btn-prev');
-        const nextBtn = $('btn-next');
-        if (prevBtn) prevBtn.addEventListener('click', () => showQuestion(state.currentQIndex - 1));
-        if (nextBtn) nextBtn.addEventListener('click', () => {
-            if (state.currentQIndex === state.currentExercise.questions.length - 1) {
-                handleSubmit();
-            } else {
-                showQuestion(state.currentQIndex + 1);
-            }
-        });
-    }, 0);
+    const prevBtn = nav.querySelector('#btn-prev');
+    const nextBtn = nav.querySelector('#btn-next');
+    if (prevBtn) prevBtn.addEventListener('click', () => showQuestion(state.currentQIndex - 1));
+    if (nextBtn) nextBtn.addEventListener('click', () => {
+        if (state.currentQIndex === state.currentExercise.questions.length - 1) {
+            handleSubmit();
+        } else {
+            showQuestion(state.currentQIndex + 1);
+        }
+    });
 
     return panel;
 }
 
 /* ==================== SHOW QUESTION ==================== */
 function showQuestion(index, direction) {
-    const questions = state.currentExercise.questions;
+    const questions = state.currentExercise.questions || [];
     if (index < 0 || index >= questions.length) return;
 
     const prevIndex = state.currentQIndex;
@@ -220,7 +269,7 @@ function showQuestion(index, direction) {
 
     stage.innerHTML = '';
     const wrapper = document.createElement('div');
-    wrapper.className = index !== prevIndex ? 'slide-' + direction : '';
+    wrapper.className = (direction && index !== prevIndex) ? 'slide-' + direction : '';
 
     const isQCM = q.type === 'QCM';
     const inputType = isQCM ? 'checkbox' : 'radio';
@@ -231,7 +280,7 @@ function showQuestion(index, direction) {
     let hintHtml = '';
     if (q.hint) {
         hintHtml = `
-            <button class="hint-toggle">
+            <button class="hint-toggle" type="button">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
                 Besoin d'un indice ?
             </button>
@@ -241,17 +290,17 @@ function showQuestion(index, direction) {
 
     let badgeHtml = '';
     if (q.caseId && state.currentExercise.cases) {
-        const caseObj = state.currentExercise.cases.find(c => c.id === q.caseId);
+        const caseObj = state.currentExercise.cases.find((c) => c.id === q.caseId);
         if (caseObj) {
             const shortTitle = (caseObj.title || caseObj.id).split(':')[0].trim();
-            const color = caseObj.color || '#6366f1';
+            const color = isValidHexColor(caseObj.color) ? caseObj.color : '#6366f1';
             badgeHtml = `<span class="q-case-badge" style="color: ${color}; background: ${color}26; border-color: ${color}4d;">${esc(shortTitle)}</span>`;
         }
     }
 
     let html = `
         <div class="question-top">
-            ${badgeHtml}<span class="question-badge ${isQCM ? 'qcm' : 'qcu'}">Q${qId} - ${isQCM ? 'QCM' : 'QCU'}</span>
+            ${badgeHtml}<span class="question-badge ${isQCM ? 'qcm' : 'qcu'}">Q${esc(qId)} - ${isQCM ? 'QCM' : 'QCU'}</span>
         </div>
         <div class="question-text">${parseMd(q.text || '')}</div>
         ${hintHtml}
@@ -259,12 +308,13 @@ function showQuestion(index, direction) {
     `;
 
     (q.options || []).forEach((opt) => {
+        const labelStr = String(opt.label ?? '');
         const sel = selectedLabels.includes(opt.label) ? ' selected' : '';
         html += `
-            <label class="option-item${sel}" data-qid="${qId}" data-label="${opt.label}" data-type="${inputType}">
-                <input type="${inputType}" name="q-${qId}" value="${opt.label}" ${sel ? 'checked' : ''}>
+            <label class="option-item${sel}" data-qid="${esc(qId)}" data-label="${esc(labelStr)}" data-type="${inputType}">
+                <input type="${inputType}" name="q-${esc(qId)}" value="${esc(labelStr)}" ${sel ? 'checked' : ''}>
                 <span class="${indicatorClass}"></span>
-                <span class="option-label-letter">${esc(opt.label)}.</span>
+                <span class="option-label-letter">${esc(labelStr)}.</span>
                 <span class="option-text">${parseMd(opt.text || '')}</span>
             </label>
         `;
@@ -316,7 +366,7 @@ function showQuestion(index, direction) {
 
 function updateDots() {
     const dots = document.querySelectorAll('.q-dot');
-    const questions = state.currentExercise.questions;
+    const questions = state.currentExercise.questions || [];
     dots.forEach((dot, i) => {
         const q = questions[i];
         const qId = q.id != null ? q.id : i + 1;
@@ -354,21 +404,21 @@ function handleOptionClick(el, qId, isQCM) {
 
     updateDots();
     updateProgress();
-    
-    // Save partial progress
+
     const ex = state.currentViewData.data;
     const exKey = ex.moduleFolder + '/' + ex.file;
     if (!state.progress) state.progress = {};
-    state.progress[exKey] = {
+    const entry = {
         status: 'incomplete',
         answers: JSON.parse(JSON.stringify(state.userAnswers))
     };
-    import('./api.js').then(api => api.saveProgress(state.progress)).catch(console.error);
+    state.progress[exKey] = entry;
+    scheduleProgressSave(exKey, entry);
 }
 
 function updateProgress() {
     if (!state.currentExercise) return;
-    const total = state.currentExercise.questions.length;
+    const total = (state.currentExercise.questions || []).length;
     const answered = Object.keys(state.userAnswers).length;
     $('progress-text').textContent = answered + ' / ' + total + ' répondu(s)';
 
@@ -380,26 +430,22 @@ function updateProgress() {
 
 function handleSubmit() {
     if (!state.currentExercise) return;
-    const questions = state.currentExercise.questions;
-    let correct = 0;
-    questions.forEach((q) => {
-        const qId = q.id != null ? q.id : questions.indexOf(q) + 1;
-        const userAns = (state.userAnswers[qId] || []).slice().sort();
-        const correctAns = (q.answer || []).slice().sort();
-        if (arrEq(userAns, correctAns)) correct++;
-    });
-    
+    cancelPendingProgressSave();
+
+    const questions = state.currentExercise.questions || [];
+    const correct = countCorrectAnswers(questions);
     const pct = questions.length > 0 ? (correct / questions.length) : 0;
     const status = pct >= 0.7 ? 'passed' : 'failed';
-    
+
     const ex = state.currentViewData.data;
     const exKey = ex.moduleFolder + '/' + ex.file;
     if (!state.progress) state.progress = {};
-    state.progress[exKey] = {
-        status: status,
+    const entry = {
+        status,
         answers: JSON.parse(JSON.stringify(state.userAnswers))
     };
-    import('./api.js').then(api => api.saveProgress(state.progress)).catch(console.error);
+    state.progress[exKey] = entry;
+    patchExerciseProgress(exKey, entry).catch(console.error);
 
     renderResults(correct, questions.length, questions);
     showView('results');
@@ -415,7 +461,7 @@ function renderResults(score, total, questions) {
     const circumference = 2 * Math.PI * 62;
     const offset = circumference - (pct / 100) * circumference;
 
-    let html = `
+    container.innerHTML = `
         <div class="results-header">
             <div class="score-ring">
                 <svg viewBox="0 0 140 140">
@@ -439,7 +485,6 @@ function renderResults(score, total, questions) {
         <hr class="results-divider">
         <div class="results-review-title">📝 Correction détaillée</div>
     `;
-    container.innerHTML = html;
 
     questions.forEach((q, idx) => {
         const qId = q.id != null ? q.id : idx + 1;
@@ -455,12 +500,22 @@ function renderResults(score, total, questions) {
         else if (isCorrect) { status = 'result-correct'; badgeClass = 'correct'; badgeText = '✓ Correct'; }
         else { status = 'result-incorrect'; badgeClass = 'incorrect'; badgeText = '✗ Incorrect'; }
 
+        let caseBadgeHtml = '';
+        if (q.caseId && state.currentExercise?.cases) {
+            const caseObj = state.currentExercise.cases.find((c) => c.id === q.caseId);
+            if (caseObj) {
+                const shortTitle = (caseObj.title || caseObj.id).split(':')[0].trim();
+                const color = isValidHexColor(caseObj.color) ? caseObj.color : '#6366f1';
+                caseBadgeHtml = `<span class="q-case-badge" style="color: ${color}; background: ${color}26; border-color: ${color}4d;">${esc(shortTitle)}</span>`;
+            }
+        }
+
         const card = document.createElement('div');
         card.className = 'result-card ' + status;
 
         let cardHtml = `
             <div class="question-top">
-                <span class="question-badge ${isQCM ? 'qcm' : 'qcu'}">Q${qId} - ${isQCM ? 'QCM' : 'QCU'}</span>
+                ${caseBadgeHtml}<span class="question-badge ${isQCM ? 'qcm' : 'qcu'}">Q${esc(qId)} - ${isQCM ? 'QCM' : 'QCU'}</span>
                 <span class="question-result-badge ${badgeClass}">${badgeText}</span>
             </div>
             <div class="question-text">${parseMd(q.text || '')}</div>
@@ -490,31 +545,54 @@ function renderResults(score, total, questions) {
             `;
         });
         cardHtml += '</div>';
+
+        if (q.explanation) {
+            cardHtml += `<div class="result-explanation"><strong>Explication :</strong> ${parseMd(q.explanation)}</div>`;
+        }
+
         card.innerHTML = cardHtml;
         container.appendChild(card);
     });
 
     renderAllMath(container);
 
-    setTimeout(() => {
+    requestAnimationFrame(() => {
         const fill = container.querySelector('.score-ring-fill');
         if (fill) fill.style.strokeDashoffset = fill.dataset.target;
-    }, 80);
+    });
 
-    setTimeout(() => {
-        const retry = $('btn-retry');
-        const home = $('btn-home-results');
-        if (retry) retry.addEventListener('click', () => {
+    const retry = container.querySelector('#btn-retry');
+    const home = container.querySelector('#btn-home-results');
+    if (retry) {
+        retry.addEventListener('click', () => {
+            cancelPendingProgressSave();
+            const ex = state.currentViewData?.data;
+            if (ex) {
+                const exKey = ex.moduleFolder + '/' + ex.file;
+                if (state.progress) delete state.progress[exKey];
+                patchExerciseProgress(exKey, null).catch(console.error);
+            }
             state.userAnswers = {};
             state.currentQIndex = 0;
             renderExercise(state.currentExercise);
             showView('exercise');
         });
-        if (home) home.addEventListener('click', () => showView('home'));
-    }, 0);
+    }
+    if (home) {
+        home.addEventListener('click', () => {
+            showView('home');
+            document.dispatchEvent(new CustomEvent('refreshHome'));
+        });
+    }
 }
 
 function initSplitDrag(container, left, divider) {
+    if (splitDragAbortController) {
+        splitDragAbortController.abort();
+    }
+    splitDragAbortController = new AbortController();
+    const { signal } = splitDragAbortController;
+
     let dragging = false;
 
     const onDown = (e) => {
@@ -543,22 +621,23 @@ function initSplitDrag(container, left, divider) {
         document.body.style.userSelect = '';
     };
 
-    divider.addEventListener('mousedown', onDown);
-    divider.addEventListener('touchstart', onDown, { passive: false });
-    document.addEventListener('mousemove', onMove);
-    document.addEventListener('touchmove', onMove, { passive: false });
-    document.addEventListener('mouseup', onUp);
-    document.addEventListener('touchend', onUp);
+    divider.addEventListener('mousedown', onDown, { signal });
+    divider.addEventListener('touchstart', onDown, { passive: false, signal });
+    document.addEventListener('mousemove', onMove, { signal });
+    document.addEventListener('touchmove', onMove, { passive: false, signal });
+    document.addEventListener('mouseup', onUp, { signal });
+    document.addEventListener('touchend', onUp, { signal });
 }
 
 /* ==================== KEYBOARD NAVIGATION ==================== */
 document.addEventListener('keydown', (e) => {
-    const view = $('view-exercise');
-    if (!view || view.classList.contains('hidden')) return;
-    
-    const tagName = e.target.tagName.toLowerCase();
-    if (tagName === 'input' || tagName === 'textarea') return;
-    
+    if (state.currentView !== 'exercise') return;
+    if (document.querySelector('.modal-overlay:not(.hidden)')) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+    const tagName = e.target.tagName ? e.target.tagName.toLowerCase() : '';
+    if (tagName === 'input' || tagName === 'textarea' || tagName === 'select' || e.target.isContentEditable) return;
+
     if (e.key === 'ArrowLeft') {
         e.preventDefault();
         const prevBtn = $('btn-prev');
@@ -567,5 +646,35 @@ document.addEventListener('keydown', (e) => {
         e.preventDefault();
         const nextBtn = $('btn-next');
         if (nextBtn && !nextBtn.disabled) nextBtn.click();
+    } else if (e.key === 'Enter') {
+        const questions = state.currentExercise?.questions || [];
+        if (state.currentQIndex < questions.length - 1) {
+            e.preventDefault();
+            const nextBtn = $('btn-next');
+            if (nextBtn && !nextBtn.disabled) nextBtn.click();
+        }
+    } else if (!e.shiftKey && e.key.toLowerCase() === 'h') {
+        const hintToggle = document.querySelector('#question-stage .hint-toggle');
+        if (hintToggle) {
+            e.preventDefault();
+            hintToggle.click();
+        }
+    } else if (!e.shiftKey && /^[1-9]$/.test(e.key)) {
+        const opts = document.querySelectorAll('#question-stage .option-item');
+        const idx = Number(e.key) - 1;
+        if (opts[idx]) {
+            e.preventDefault();
+            opts[idx].click();
+        }
+    } else if (!e.shiftKey && /^[a-z]$/i.test(e.key)) {
+        const keyLower = e.key.toLowerCase();
+        const opts = document.querySelectorAll('#question-stage .option-item');
+        for (const opt of opts) {
+            if ((opt.dataset.label || '').toLowerCase() === keyLower) {
+                e.preventDefault();
+                opt.click();
+                break;
+            }
+        }
     }
 });

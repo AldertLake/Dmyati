@@ -1,9 +1,9 @@
 @echo off
-echo Checking for updates...
-git pull
 cd System
-echo Installing dependencies (if needed)...
-call npm install
+if not exist node_modules (
+    echo Installing dependencies...
+    call npm install
+)
 echo Starting Dmyati local server on port 3000...
 start http://localhost:3000
 
