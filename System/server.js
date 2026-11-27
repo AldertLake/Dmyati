@@ -162,12 +162,19 @@ app.get('/api/health', (req, res) => {
 });
 
 // --- MODULES ---
+function normalizePriority(val) {
+    if (val === undefined || val === null || val === '') return -1;
+    const n = Number(val);
+    return Number.isFinite(n) ? Math.trunc(n) : -1;
+}
+
 app.get('/api/modules', async (req, res) => {
     try {
         const data = await readJsonSafe(modulesFilePath, { modules: [] });
         const modules = Array.isArray(data.modules) ? data.modules : [];
 
         await Promise.all(modules.map(async (mod) => {
+            mod.priority = normalizePriority(mod.priority);
             mod.sourceCount = 0;
             mod.folderExists = false;
             mod.hasAgents = false;
@@ -229,7 +236,7 @@ app.get('/api/music', async (req, res) => {
 // POST /api/modules
 app.post('/api/modules', async (req, res) => {
     try {
-        const { name, icon, info } = req.body;
+        const { name, icon, info, priority } = req.body;
         if (!name || typeof name !== 'string' || !name.trim()) {
             return res.status(400).json({ error: 'Name is required' });
         }
@@ -254,7 +261,8 @@ app.post('/api/modules', async (req, res) => {
             id,
             name: cleanName,
             icon: (typeof icon === 'string' && icon.trim()) ? icon.trim() : '📘',
-            folder: uniqueFolder
+            folder: uniqueFolder,
+            priority: normalizePriority(priority)
         };
 
         await enqueueFileOp(modulesFilePath, async () => {
@@ -349,7 +357,7 @@ app.put('/api/modules/:folder', async (req, res) => {
         if (!resolveModuleFolder(folder)) {
             return res.status(400).json({ error: 'Invalid module folder' });
         }
-        const { name, icon } = req.body;
+        const { name, icon, priority } = req.body;
 
         let updatedModule = null;
         let notFound = false;
@@ -363,6 +371,7 @@ app.put('/api/modules/:folder', async (req, res) => {
             }
             if (typeof name === 'string' && name.trim()) data.modules[moduleIndex].name = name.trim();
             if (typeof icon === 'string') data.modules[moduleIndex].icon = icon.trim() || '📘';
+            if (priority !== undefined) data.modules[moduleIndex].priority = normalizePriority(priority);
             updatedModule = data.modules[moduleIndex];
             await writeTextAtomic(modulesFilePath, JSON.stringify(data, null, 2));
         });

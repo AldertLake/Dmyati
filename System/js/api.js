@@ -33,11 +33,11 @@ export async function patchExerciseProgress(key, value) {
     return r.json();
 }
 
-export async function createModule(name, icon, info = '') {
+export async function createModule(name, icon, info = '', priority = -1) {
     const r = await fetch('/api/modules', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, icon, info })
+        body: JSON.stringify({ name, icon, info, priority })
     });
     if (!r.ok) throw new Error('Erreur API');
     return r.json();
@@ -67,11 +67,11 @@ export async function fetchLessonData(folder, file) {
     return r.json();
 }
 
-export async function updateModule(folder, name, icon) {
+export async function updateModule(folder, name, icon, priority) {
     const r = await fetch(`/api/modules/${encodeURIComponent(folder)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, icon })
+        body: JSON.stringify({ name, icon, priority })
     });
     if (!r.ok) throw new Error('Erreur API');
     return r.json();

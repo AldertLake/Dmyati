@@ -147,6 +147,10 @@
                     <input type="text" id="module-icon" placeholder="ex: ⚛️" autocomplete="off" maxlength="16">
                 </div>
                 <div class="form-group">
+                    <label for="module-priority">Priorité (1 = plus haute, -1 = défaut)</label>
+                    <input type="number" id="module-priority" min="-1" placeholder="-1 (par défaut)" autocomplete="off">
+                </div>
+                <div class="form-group">
                     <label for="module-info">Instructions pour l'IA (Optionnel)</label>
                     <textarea id="module-info" placeholder="Règles personnalisées pour l'agent de ce module..." rows="3"></textarea>
                 </div>
@@ -204,6 +208,10 @@
                 <div class="form-group">
                     <label for="rename-icon">Icône (Emoji)</label>
                     <input type="text" id="rename-icon" autocomplete="off" maxlength="16">
+                </div>
+                <div class="form-group">
+                    <label for="rename-priority">Priorité (1 = plus haute, -1 = défaut)</label>
+                    <input type="number" id="rename-priority" min="-1" placeholder="-1 (par défaut)" autocomplete="off">
                 </div>
             </div>
             <div class="modal-footer">

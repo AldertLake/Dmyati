@@ -190,10 +190,21 @@ export function renderModules(exercises, lessons, autoExpand = false) {
 
     const groups = {};
 
-    state.modules.forEach((mod) => {
+    const sortedModules = [...state.modules].sort((a, b) => {
+        const pa = Number.isFinite(Number(a.priority)) ? Math.trunc(Number(a.priority)) : -1;
+        const pb = Number.isFinite(Number(b.priority)) ? Math.trunc(Number(b.priority)) : -1;
+        const aRanked = pa >= 0;
+        const bRanked = pb >= 0;
+        if (aRanked && bRanked) return pa - pb;
+        if (aRanked !== bRanked) return aRanked ? -1 : 1;
+        return 0;
+    });
+
+    sortedModules.forEach((mod) => {
         groups[mod.name] = {
             folder: mod.folder,
             icon: mod.icon || '📝',
+            priority: Number.isFinite(Number(mod.priority)) ? Math.trunc(Number(mod.priority)) : -1,
             sourceCount: mod.sourceCount || 0,
             folderExists: mod.folderExists !== false,
             hasAgents: mod.hasAgents !== false,
@@ -275,7 +286,7 @@ export function renderModules(exercises, lessons, autoExpand = false) {
             if (grp.folder) {
                 e.preventDefault();
                 document.dispatchEvent(new CustomEvent('moduleContextMenu', {
-                    detail: { x: e.pageX, y: e.pageY, folder: grp.folder, name: mName, icon: grp.icon }
+                    detail: { x: e.pageX, y: e.pageY, folder: grp.folder, name: mName, icon: grp.icon, priority: grp.priority ?? -1 }
                 }));
             }
         });

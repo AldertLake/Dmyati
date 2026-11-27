@@ -89,6 +89,7 @@ function bindGlobalEvents() {
             $('modal-add-module').classList.remove('hidden');
             $('module-name').value = '';
             $('module-icon').value = '';
+            if ($('module-priority')) $('module-priority').value = '';
             if ($('module-info')) $('module-info').value = '';
             $('module-name').focus();
         });
@@ -121,11 +122,13 @@ function bindGlobalEvents() {
             const name = $('module-name').value.trim();
             const icon = $('module-icon').value.trim();
             const info = $('module-info') ? $('module-info').value.trim() : '';
+            const priorityRaw = $('module-priority') ? $('module-priority').value.trim() : '';
+            const priority = priorityRaw === '' ? -1 : Number(priorityRaw);
             if (!name) return showToast('Le nom est requis', 'error');
 
             btnSubmit.disabled = true;
             try {
-                await createModule(name, icon, info);
+                await createModule(name, icon, info, priority);
                 closeModal();
                 showToast('Module créé avec succès', 'success');
                 loadExerciseList(true);
@@ -249,16 +252,18 @@ function pollServerForRestart() {
 let activeContextFolder = null;
 let activeContextName = null;
 let activeContextIcon = null;
+let activeContextPriority = -1;
 
 let activeContentModule = null;
 let activeContentFile = null;
 let activeContentType = null;
 
 document.addEventListener('moduleContextMenu', (e) => {
-    const { x, y, folder, name, icon } = e.detail;
+    const { x, y, folder, name, icon, priority } = e.detail;
     activeContextFolder = folder;
     activeContextName = name;
     activeContextIcon = icon;
+    activeContextPriority = priority ?? -1;
 
     const menu = $('module-context-menu');
     const contentMenu = $('content-context-menu');
@@ -332,6 +337,7 @@ if (btnCtxRename) {
         $('rename-folder').value = activeContextFolder;
         $('rename-name').value = activeContextName;
         $('rename-icon').value = activeContextIcon;
+        if ($('rename-priority')) $('rename-priority').value = activeContextPriority ?? -1;
         $('modal-rename-module').classList.remove('hidden');
     });
 }
@@ -344,12 +350,14 @@ $('btn-submit-rename-modal')?.addEventListener('click', async () => {
     const folder = $('rename-folder').value;
     const name = $('rename-name').value.trim();
     const icon = $('rename-icon').value.trim();
+    const priorityRaw = $('rename-priority') ? $('rename-priority').value.trim() : '';
+    const priority = priorityRaw === '' ? -1 : Number(priorityRaw);
     if (!name) return showToast('Le nom est requis', 'error');
 
     const btn = $('btn-submit-rename-modal');
     btn.disabled = true;
     try {
-        await updateModule(folder, name, icon);
+        await updateModule(folder, name, icon, priority);
         $('modal-rename-module').classList.add('hidden');
         showToast('Module renommé avec succès', 'success');
         loadExerciseList(true);
